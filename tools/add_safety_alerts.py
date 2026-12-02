@@ -158,8 +158,19 @@ def main(alerts_json, pdf_dir, work, apply=False):
             subj = subject_from_text(full) or subj           # the listing gave only a place name
         if len(subj) < 25 or re.search(r'(?:at|of|in|due to)$', subj, re.I):
             subj = (subj.rstrip() + ' ' + place_from_file(fn)).strip() if subj else place_from_file(fn)
+        # From 2024 the document states its own subject: trust it over the listing, which
+        # sometimes sits against the wrong file.
+        if yr and yr >= 2024:
+            ds = subject_from_text(full)
+            if len(re.findall(r'[A-Za-z]{3,}', ds)) >= 6:
+                subj = ds
         subj = sentence_case(subj)
-        num = f'{no:02d}/{yr}' if no and yr else ''
+        # Up to 2021 the listing's "03/2018" is the month of the accident, not a serial
+        # number (six alerts are "03/2018"), and the file-name date is the accident date.
+        if yr and yr <= 2021:
+            review.append(f'{fn}: {no}/{yr} is the accident month — title it by month, with no number, and date it {yr}')
+            no = None
+        num =f'{no:02d}/{yr}' if no and yr else ''
         title = f'DGMS Safety Alert {num} — {subj}' if num else f'DGMS Safety Alert — {subj}'
         date = date_of(fn, meta.get('label') or '') or (f'{yr}' if yr else None)
         coal = bool(COAL.search(subj + ' ' + full[:3000])) and not (OTHER.search(subj) and not COAL.search(subj))

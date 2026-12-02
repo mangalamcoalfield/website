@@ -15,8 +15,13 @@ For every entry:
   * pages whose text layer is Kruti Dev Hindi are OCR'd with `hin+eng` for their Hindi;
   * English: the new reading replaces the old one only when it scores at least 0.02
     higher on the corpus vocabulary (tools/ocr_quality.py's measure);
-  * Hindi: lines that are mostly Devanagari are kept as `text_hi` when there are at
-    least 30 Hindi words; the circular page shows them under their own heading.
+    and only if it keeps at least 90% of the old reading's words (a shorter reading with
+    cleaner words is lost text, not an improvement);
+  * Hindi: lines that are mostly Devanagari are kept as `text_hi` when, after dropping
+    DGMS's letterhead, they are real prose (is_hindi); the circular page shows them under
+    their own heading.
+Only circulars that own all their pages are touched: in the compilations several short
+circulars share a page, and a page's reading can't be attributed to one of them.
 Ids, titles and references are not touched. Renders and OCR are cached in
 <work_dir>/pages/, so a second run is quick. Needs: pymupdf, Tesseract with eng+hin
 (see tools/tess_ocr.py).
@@ -57,13 +62,38 @@ def score(text, known):
     return (sum(1 for w in ws if w.lower() in known) / len(ws), len(ws)) if ws else (0.0, 0)
 
 
+HI_WORD = re.compile(r'[ऀ-ॿ]+')
+# DGMS's own letterhead, printed in Hindi on every page: not part of any circular.
+LETTERHEAD = set('भारत सरकार श्रम एवं रोजगार मंत्रालय खान सुरक्षा महानिदेशालय राष्ट्र सेवा सत्यमेव जयते वर्ष '
+                 'खनिकों स्वास्थ्य प्रतिबद्ध वर्षों अधिक समर्पित'.split())
+# Ordinary Hindi words (postpositions, auxiliaries, conjunctions). Real Hindi prose is
+# roughly a quarter of these; OCR noise from drawings and English pages repeats one or
+# two of them ("के न के न"), so variety is required as well.
+GRAMMAR = set('के में है हैं और का की को से पर ने यह इस उस एक कि भी जो तथा या नहीं द्वारा लिए तक साथ हो होने '
+              'गया गई किया करने जाता जाये जाने अपने सभी प्रत्येक उक्त ऐसे इसके'.split())
+
+
 def hindi_clean(t):
     out = []
     for l in t.splitlines():
         l = re.sub(r'\s+', ' ', l).strip(' |_-—')
-        if len(DEV.findall(l)) >= 4:
-            out.append(l)
+        ws = HI_WORD.findall(l)
+        if len(DEV.findall(l)) < 4 or not ws:
+            continue
+        if sum(w in LETTERHEAD or w in ('की', 'में', 'से', 'के', 'एवं', 'लिए') for w in ws) / len(ws) >= 0.6:
+            continue
+        out.append(l)
     return scrub('\n'.join(out))
+
+
+def is_hindi(t):
+    """Genuine Hindi prose: 60+ Hindi words, 12%+ grammar words, 8+ different ones, and
+    words of normal length (noise is mostly one- and two-letter fragments)."""
+    ws = HI_WORD.findall(t)
+    if len(ws) < 60:
+        return False
+    g = [w for w in ws if w in GRAMMAR]
+    return len(g) / len(ws) >= 0.12 and len(set(g)) >= 8 and sum(len(w) >= 4 for w in ws) / len(ws) >= 0.35
 
 
 def main(work, apply=False):
@@ -73,7 +103,12 @@ def main(work, apply=False):
     known = vocabulary(corpus)
     pngdir = os.path.join(work, 'pages'); os.makedirs(pngdir, exist_ok=True)
     plan, docs, missing = [], {}, []
+    owners = Counter((e['set'], n) for e in corpus if e['set'] in COMPILATION
+                     for n in range(int(e['page']), int(e['page_end']) + 1))
+    shared = 0
     for k, e in enumerate(corpus):
+        if e['set'] in COMPILATION and any(owners[(e['set'], n)] > 1 for n in range(int(e['page']), int(e['page_end']) + 1)):
+            shared += 1; continue
         if e['set'] in COMPILATION:
             path, first, last = idx.get(COMPILATION[e['set']].lower()), int(e['page']), int(e['page_end'])
         else:
@@ -94,7 +129,8 @@ def main(work, apply=False):
             plan.append((k, n, t, (png, scanned)))
     jobs = [x[3][0] for x in plan if x[3]]
     print(f'{len(corpus)} entries; {len(jobs)} pages to OCR ({sum(1 for x in plan if x[3] and x[3][1])} scanned, '
-          f'{sum(1 for x in plan if x[3] and not x[3][1])} Kruti Dev); no source PDF for {len(missing)}', flush=True)
+          f'{sum(1 for x in plan if x[3] and not x[3][1])} Kruti Dev); no source PDF for {len(missing)}; '
+          f'{shared} share pages with another circular and are left alone', flush=True)
     hin = dict(zip(jobs, ocr_pages(jobs, 'hin+eng')))
     eng = dict(zip([x[3][0] for x in plan if x[3] and x[3][1]], ocr_pages([x[3][0] for x in plan if x[3] and x[3][1]], 'eng')))
     by = {}
@@ -106,14 +142,15 @@ def main(work, apply=False):
         hi = '\n'.join(hindi_clean(split_scripts(hin[o[0]])) for _, _, o in pages if o)
         if e.get('ocr') and any(o and o[1] for _, _, o in pages):
             new = clean('\n'.join(eng[o[0]] if (o and o[1]) else t for _, t, o in pages))
-            s_old, _ = score(e['text'], known); s_new, nw = score(new, known)
-            if nw >= 20 and s_new >= s_old + 0.02:
-                report.append(f"{e['id']}: English {s_old:.2f} -> {s_new:.2f}")
+            s_old, n_old = score(e['text'], known); s_new, nw = score(new, known)
+            if nw >= 20 and nw >= 0.9 * n_old and s_new >= s_old + 0.02:
+                report.append(f"{e['id']}: English {s_old:.2f} -> {s_new:.2f}, words {n_old} -> {nw}")
                 stats['english improved'] += 1
                 if apply:
                     e['text'] = new
-        if len(re.findall(r'[\u0900-\u097f]+', hi)) >= 30:
+        if is_hindi(hi):
             stats['hindi added'] += 1
+            report.append(f"{e['id']}: Hindi {len(HI_WORD.findall(hi))} words :: {hi[:160]!r}")
             if apply:
                 e['text_hi'] = hi
     if apply:
