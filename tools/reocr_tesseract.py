@@ -20,14 +20,15 @@ For every entry:
   * Hindi: lines that are mostly Devanagari are kept as `text_hi` when, after dropping
     DGMS's letterhead, they are real prose (is_hindi); the circular page shows them under
     their own heading.
-Only circulars that own all their pages are touched: in the compilations several short
-circulars share a page, and a page's reading can't be attributed to one of them.
+In the compilations several short circulars share a page: those go through
+shared_pages(), which cuts the page's reading at each circular's own words.
 Ids, titles and references are not touched. Renders and OCR are cached in
 <work_dir>/pages/, so a second run is quick. Needs: pymupdf, Tesseract with eng+hin
 (see tools/tess_ocr.py).
 """
 import json, os, re, sys
 from collections import Counter
+from difflib import SequenceMatcher
 import pymupdf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tess_ocr import ocr_pages, page_png, split_scripts, has_kruti, DEV
@@ -96,6 +97,119 @@ def is_hindi(t):
     return len(g) / len(ws) >= 0.12 and len(set(g)) >= 8 and sum(len(w) >= 4 for w in ws) / len(ws) >= 0.35
 
 
+def words(t):
+    return [(m.group().lower(), m.start(), m.end()) for m in re.finditer(r'[A-Za-z]{2,}|\d+', t)]
+
+
+def locate(needle, hay, lo=0):
+    """Where a run of words sits in a word list, allowing OCR errors: (index, similarity)."""
+    best = (None, 0.0)
+    for i in range(lo, max(lo, len(hay) - len(needle)) + 1):
+        win = hay[i:i + len(needle)]
+        if not set(win) & set(needle):
+            continue
+        r = SequenceMatcher(None, needle, win, autojunk=False).ratio()
+        if r > best[1]:
+            best = (i, r)
+    return best
+
+
+def cut(old, new, k=10, need=0.6):
+    """The part of `new` (whole pages) that belongs to one circular: from where the old
+    reading begins to where it ends. None unless both ends are found in order."""
+    ow, nw = [w[0] for w in words(old)], words(new)
+    if len(ow) < 2 * k or len(nw) < 2 * k:
+        return None
+    hay = [w[0] for w in nw]
+    a, ra = locate(ow[:k], hay)
+    if a is None or ra < need:
+        return None
+    b, rb = locate(ow[-k:], hay, a)
+    if b is None or rb < need:
+        return None
+    return new[nw[a][1]:nw[min(b + k, len(nw)) - 1][2]]
+
+
+# Read by hand: p. 1201 is the Hindi version of the practical-experience circular; the
+# Take 5 circular, whose entry also starts there, really begins on p. 1202.
+HINDI_OWNER = {('upto2017', 1201): 'practical-experience-certificate-of-non-producing'}
+
+
+def shared_pages(corpus, idx, work, known, apply):
+    """The circulars that share compilation pages. A page that belongs to one circular is
+    read as usual; on a page that several share, the reading is cut where the next
+    circular's own words begin, and left alone if that point can't be found."""
+    docs = {s: pymupdf.open(idx[f.lower()]) for s, f in COMPILATION.items()}
+    pages_of = lambda e: range(int(e['page']), int(e['page_end']) + 1)
+    owners = {}
+    for k, e in enumerate(corpus):
+        if e['set'] in COMPILATION:
+            for n in pages_of(e):
+                owners.setdefault((e['set'], n), []).append(k)
+    todo = sorted({k for ks in owners.values() if len(ks) > 1 for k in ks})
+    need = sorted({(corpus[k]['set'], n) for k in todo for n in pages_of(corpus[k])})
+    png, text = {}, {}
+    for s, n in need:
+        p = docs[s][n - 1]; t = text[s, n] = p.get_text()
+        if (len(re.sub(r'\s', '', t)) < 300 and p.get_images()) or has_kruti(t):
+            png[s, n] = page_png(p, os.path.join(work, 'pages', f"{COMPILATION[s][:40]}__p{n:04d}.png"))
+    keys = list(png)
+    hin = dict(zip(keys, ocr_pages([png[x] for x in keys], 'hin+eng')))
+    eng = dict(zip(keys, ocr_pages([png[x] for x in keys], 'eng')))
+    scanned = {x for x in keys if len(re.sub(r'\s', '', text[x])) < 300}
+    print(f'shared: {len(todo)} circulars, {len(need)} pages, {len(scanned)} scanned, {len(keys) - len(scanned)} Kruti Dev', flush=True)
+    st, rep, unsure = Counter(), [], []
+    hi = {k: [] for k in todo}
+    for x in keys:                                          # Hindi, page by page
+        ks = owners[x]
+        lines = hin[x].splitlines()
+        fixed = [k for k in ks if x in HINDI_OWNER and corpus[k]['id'].startswith(HINDI_OWNER[x])]
+        if fixed or len(ks) == 1:
+            hi[(fixed or ks)[0]].append(hindi_clean(split_scripts(hin[x]))); continue
+        if len(HI_WORD.findall(hindi_clean(split_scripts(hin[x])))) < 15:
+            continue                                        # only letterhead on this page
+        flat = [w[0] for l in lines for w in words(l)]
+        at = [i for i, l in enumerate(lines) for _ in words(l)]
+        starts = []
+        for k in ks:
+            if int(corpus[k]['page']) == x[1]:
+                i, r = locate([w[0] for w in words(corpus[k]['text'])[:8]], flat)
+                starts.append((at[i] if i is not None and r >= 0.6 else None, k))
+            else:
+                starts.append((0, k))
+        if any(s is None for s, _ in starts):
+            unsure.append(f"{x[0]} p.{x[1]}: Hindi on a page shared by {[corpus[k]['id'][:40] for k in ks]}"); continue
+        starts.sort()
+        for j, (s, k) in enumerate(starts):
+            e = starts[j + 1][0] if j + 1 < len(starts) else len(lines)
+            hi[k].append(hindi_clean(split_scripts('\n'.join(lines[s:e]))))
+    for k in todo:
+        e = corpus[k]
+        xs = [(e['set'], n) for n in pages_of(e)]
+        if any(x in scanned for x in xs):
+            st['touch a scanned page'] += 1
+            new = clean('\n'.join(eng[x] if x in scanned else text[x] for x in xs))
+            part = cut(e['text'], new)
+            if part is None:
+                st['boundary not found'] += 1
+            else:
+                part = clean(part)
+                (so, no), (sn, nn) = score(e['text'], known), score(part, known)
+                st['boundary found'] += 1
+                if 0.9 * no <= nn <= 1.2 * no and sn >= so + 0.02:
+                    st['english improved'] += 1
+                    rep.append(f"{e['id']}: English {so:.2f} -> {sn:.2f}, words {no} -> {nn}")
+                    if apply:
+                        e['text'] = part
+        h = '\n'.join(t for t in hi[k] if t.strip())
+        if is_hindi(h):
+            st['hindi added'] += 1
+            rep.append(f"{e['id']}: Hindi {len(HI_WORD.findall(h))} words :: {h[:260]!r}")
+            if apply:
+                e['text_hi'] = h
+    print('shared result', dict(st)); [print('  ', r) for r in rep]; [print('  UNSURE', u) for u in unsure]
+
+
 def main(work, apply=False):
     corpus = json.load(open(CORPUS, encoding='utf-8'))
     seed = {r['slug']: r for r in json.load(open(SEED, encoding='utf-8'))}
@@ -130,7 +244,7 @@ def main(work, apply=False):
     jobs = [x[3][0] for x in plan if x[3]]
     print(f'{len(corpus)} entries; {len(jobs)} pages to OCR ({sum(1 for x in plan if x[3] and x[3][1])} scanned, '
           f'{sum(1 for x in plan if x[3] and not x[3][1])} Kruti Dev); no source PDF for {len(missing)}; '
-          f'{shared} share pages with another circular and are left alone', flush=True)
+          f'{shared} share pages with another circular (handled separately)', flush=True)
     hin = dict(zip(jobs, ocr_pages(jobs, 'hin+eng')))
     eng = dict(zip([x[3][0] for x in plan if x[3] and x[3][1]], ocr_pages([x[3][0] for x in plan if x[3] and x[3][1]], 'eng')))
     by = {}
@@ -153,6 +267,7 @@ def main(work, apply=False):
             report.append(f"{e['id']}: Hindi {len(HI_WORD.findall(hi))} words :: {hi[:160]!r}")
             if apply:
                 e['text_hi'] = hi
+    shared_pages(corpus, idx, work, known, apply)
     if apply:
         ocr_quality.annotate(corpus)
         raw = open(CORPUS, 'rb').read()
@@ -164,4 +279,5 @@ def main(work, apply=False):
 
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
     main([a for a in sys.argv[1:] if not a.startswith('--')][0], '--apply' in sys.argv)

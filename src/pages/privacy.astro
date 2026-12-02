@@ -2,7 +2,7 @@
 import Site from '../layouts/Site.astro';
 import ShaderHero from '../components/magic/ShaderHero.tsx';
 import { SITE } from '../data/site';
-const updated = 'October 2026';
+const updated = 'December 2026';
 // The layout injects GA4 when PUBLIC_GA_ID is set. Deriving the cookie wording
 // from the same flag means switching analytics on cannot silently turn this
 // notice into a false statement.
@@ -39,7 +39,7 @@ const analyticsOn = Boolean(import.meta.env.PUBLIC_GA_ID);
       <p class="mb-4">This website is hosted on Vercel. Form submissions and uploaded résumés are stored in our Supabase database and file storage. Notification and summary emails are sent through our email provider. Questions typed into the Ask Mangalam assistant go to Google (Gemini) to generate an answer, as described above. These providers process data on our behalf, under their own security and data-protection commitments; some may store or process data outside India.</p>
 
       <h2 class="mt-10 mb-3 font-[var(--font-display)] text-2xl font-bold text-foreground">How long we keep it</h2>
-      <p class="mb-4">Your résumé file is kept for <strong class="text-foreground/80">90 days</strong> from the date you apply, and is then deleted automatically from our file storage. The rest of your application is retained only as long as needed for the recruitment process. Enquiry data is kept only as long as needed to respond and follow up. You may ask us to delete your data sooner, at any time.</p>
+      <p class="mb-4">Your résumé file is kept for <strong class="text-foreground/80">180 days</strong> from the date you apply, and is then deleted automatically from our file storage. The rest of your application is retained only as long as needed for the recruitment process. Enquiry data is kept only as long as needed to respond and follow up. You may ask us to delete your data sooner, at any time.</p>
 
       <h2 class="mt-10 mb-3 font-[var(--font-display)] text-2xl font-bold text-foreground">Cookies &amp; analytics</h2>
       <p class="mb-4">We do not use advertising or cross-site tracking cookies.{' '}

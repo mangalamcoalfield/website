@@ -16,10 +16,10 @@
 
 import { adminClient, authorized, json } from '../_shared/util.ts';
 
-// 90 days, matching the retention window stated on /privacy. If the
+// 180 days (90 until Dec 2026; owner's decision), matching the retention window stated on /privacy. If the
 // RETENTION_DAYS secret is ever set on the function it overrides this default —
 // keep the two in step, or the site will promise one window and apply another.
-const RETENTION_DAYS = Number(Deno.env.get('RETENTION_DAYS') ?? '90');
+const RETENTION_DAYS = Number(Deno.env.get('RETENTION_DAYS') ?? '180');
 const TEST_ARTIFACT = '__rlstest__/rlscheck.txt';
 const BUCKET = 'resumes';
 const PAGE = 1000;
@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
   // to be confirmed, but notified_at is only stamped when the notification email
   // actually sends — and that pipeline is designed to no-op gracefully when SMTP
   // is unconfigured or failing. So a mail outage would have quietly parked those
-  // résumés outside the purge forever, breaking the 90-day retention promised on
+  // résumés outside the purge forever, breaking the retention window promised on
   // /privacy. Retention is a legal maximum: it runs on the age of the record,
   // regardless of whether HR ever got an email about it.
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
