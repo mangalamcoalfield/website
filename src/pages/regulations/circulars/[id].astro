@@ -31,6 +31,7 @@ const isLib = c.set === 'library';
 const pdfUrl = /^https?:/.test(c.pdf) ? c.pdf : `${DOCS_BASE}/${c.pdf}#page=${c.page}`;
 const collection = collectionOf(c);
 const paras = c.text.split('\n').filter(Boolean);
+const hindiParas = ((c as { text_hi?: string }).text_hi || '').split('\n').filter(Boolean);
 // A scan the OCR read badly (tools/ocr_quality.py): warn, and keep its text out of the search index.
 const poorScan = c.ocr && (c.ocr_quality ?? 1) < 0.7;   // = POOR in tools/ocr_quality.py
 const pages = isLib ? `${c.page_end} p.` : c.page_end > c.page ? `pp. ${c.page}–${c.page_end}` : `p. ${c.page}`;
@@ -113,6 +114,15 @@ const breadcrumbLd = {
         <div class={`mt-8 space-y-4 text-[15px] leading-7 text-muted-foreground [overflow-wrap:anywhere] ${poorScan ? 'opacity-60' : ''}`} data-pagefind-ignore={poorScan ? '' : undefined}>
           {paras.map((p) => <p>{p}</p>)}
         </div>
+        {/* The Hindi part of a bilingual (or Hindi-only) circular, machine-read with Tesseract (tools/reocr_tesseract.py). */}
+        {hindiParas.length > 0 && (
+          <section lang="hi" class="mt-10 border-t border-white/10 pt-6">
+            <h2 class="font-[var(--font-display)] text-lg font-semibold text-foreground">हिंदी पाठ <span class="ml-1 text-[12px] font-normal text-muted-foreground">(Hindi text, machine-read — check the PDF)</span></h2>
+            <div class="mt-4 space-y-3 text-[15px] leading-7 text-muted-foreground [overflow-wrap:anywhere]">
+              {hindiParas.map((p) => <p>{p}</p>)}
+            </div>
+          </section>
+        )}
         {/* Other spellings of words this circular uses (e.g. "head gear" -> "headgear"), for search only. */}
         {variants.length > 0 && <p class="sr-only" aria-hidden="true">{variants.join(' ')}</p>}
       </article>

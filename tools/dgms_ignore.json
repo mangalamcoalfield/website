@@ -43,6 +43,8 @@
     { "file": "Instruction to Candidate - Exemption basis638311531040122916.pdf", "reason": "exam-admin: candidate instructions for competency-certificate applications" },
     { "file": "AffidavitInstructionfororal.pdf", "reason": "exam-admin: candidate instructions" },
     { "file": "OralExam.pdf", "reason": "exam-admin: exam notification" },
-    { "file": "overman.pdf", "reason": "exam-admin: exam instructions" }
+    { "file": "overman.pdf", "reason": "exam-admin: exam instructions" },
+    { "file": "merge_from_ofoct636990375903181706.pdf", "reason": "photos-only: the Mungoli opencast safety alert PDF holds only accident-scene photographs, no text" },
+    { "file": "2018-02-02_Manikpur Opencast Mine636595600920208698.pdf", "reason": "duplicate upload of the Manikpur safety alert (02/2018), which is catalogued" }
   ]
 }

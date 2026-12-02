@@ -22,6 +22,7 @@
  *   mid=1648  DGMS Circulars      <- the live one
  *   mid=1655  Gazette Notifications
  *   mid=1603  Notifications (mostly admin/exam)
+ *   mid=1362  Safety Alerts (accident alerts with DGMS precautions; add with tools/add_safety_alerts.py)
  * Do NOT use mid=1313 — it is stale (nothing after 2024).
  */
 import fs from "node:fs";
@@ -36,6 +37,7 @@ const PAGES = [
   { mid: 1648, label: "DGMS Circulars" },
   { mid: 1655, label: "Gazette Notifications" },
   { mid: 1603, label: "Notifications" },
+  { mid: 1362, label: "Safety Alerts" },   // added Dec 2026: alerts are catalogued too (tools/add_safety_alerts.py)
 ];
 
 const asJson = process.argv.includes("--json");
