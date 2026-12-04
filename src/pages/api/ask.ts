@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { STATIC_CORPUS, type CorpusChunk } from '../../lib/bot-corpus';
 import { retrieve } from '../../lib/retrieval';
 import { findProvisions, namesProvision, type ProvisionIndex, type ProvisionMatch } from '../../lib/provision-lookup';
-import { safeSelect, type KnowledgeEntry, type Regulation } from '../../lib/supabase';
+import { safeSelect, type Job, type KnowledgeEntry, type Regulation } from '../../lib/supabase';
 
 // On-demand (serverless) — NOT prerendered. Runs server-side on Vercel so the
 // Gemini key never reaches the browser.
@@ -70,7 +70,7 @@ async function buildCorpus(): Promise<CorpusChunk[]> {
 async function buildCorpusUncached(): Promise<CorpusChunk[]> {
   // Static page copy + published knowledge entries + the public regulations hub
   // (all public content — same publish-filter as the rest of the site).
-  const [entries, regs] = await Promise.all([
+  const [entries, regs, jobs] = await Promise.all([
     safeSelect<KnowledgeEntry>((c) =>
       c.from('knowledge_entries').select('*').eq('published', true)
     ),
@@ -80,7 +80,17 @@ async function buildCorpusUncached(): Promise<CorpusChunk[]> {
         .select('slug,title,summary,category,authority,doc_number,issued_date')
         .eq('published', true)
     ),
+    // Open vacancies, so "what does the Ventilation Officer post need?" is answered
+    // from the live requirements rather than "check the careers page".
+    safeSelect<Job>((c) => c.from('jobs').select('title,dept,type,location,description').eq('status', 'published')),
   ]);
+  const fromJobs: CorpusChunk[] = jobs
+    .filter((j) => j.description)
+    .map((j) => ({
+      title: `Vacancy: ${j.title}`,
+      text: `Current vacancy at Mangalam Coalfield — ${j.title}${j.dept ? ` (${j.dept})` : ''}, ${j.type || 'full-time'}, ${j.location || 'Amlabad'}. ${j.description} Apply online on the careers page.`,
+      source: '/careers',
+    }));
   const fromDb: CorpusChunk[] = entries
     .filter((e) => e.body)
     .map((e) => ({
@@ -100,7 +110,7 @@ async function buildCorpusUncached(): Promise<CorpusChunk[]> {
         source: r.slug ? `/regulations/${r.slug}` : '/regulations',
       };
     });
-  return [...STATIC_CORPUS, ...fromDb, ...fromRegs];
+  return [...STATIC_CORPUS, ...fromJobs, ...fromDb, ...fromRegs];
 }
 
 // --- provision lookup ------------------------------------------------------
